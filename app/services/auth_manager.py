@@ -10,10 +10,31 @@ from app.schemas.auth import UserRegister, UserLogin
 from app.utils.hashing import PasswordHasher, TokenHasher
 from app.utils.jwt import JWTService
 from app.config import settings
+from app.common.cache.cache_keys import CacheKeys
+from app.common.cache.redis_cache import cache
 
 
 class AuthManager:
     """Менеджер аутентификации - бизнес-логика"""
+
+    @staticmethod
+    def _register_access_jti_in_redis(user_id: UUID, access_token: str) -> None:
+        """
+        Сохраняем JTI access токена в Redis с TTL = срок жизни access токена.
+
+        Ключ: wp:auth:user:{userId}:access:jti:{jti}
+        Значение: "valid" (можно и userId, но без персональных данных)
+        """
+        payload = JWTService.verify_access_token(access_token)
+        if payload is None:
+            return
+
+        jti = payload.get("jti")
+        if not jti:
+            return
+
+        ttl = settings.JWT_ACCESS_EXPIRATION * 60
+        cache.set_string(CacheKeys.user_access_jti(user_id, str(jti)), "valid", ttl_seconds=ttl)
     
     @staticmethod
     def register_user(db: Session, register_data: UserRegister) -> User:
@@ -60,6 +81,9 @@ class AuthManager:
         # Генерируем токены
         access_token = JWTService.create_access_token(user.id)
         refresh_token = JWTService.create_refresh_token(user.id)
+
+        # Регистрируем access jti в Redis (для мгновенной инвалидации)
+        AuthManager._register_access_jti_in_redis(user.id, access_token)
         
         # Сохраняем хеш refresh токена в БД
         refresh_token_hash = TokenHasher.hash_token(refresh_token)
@@ -106,6 +130,8 @@ class AuthManager:
         # Генерируем токены
         access_token = JWTService.create_access_token(user.id)
         refresh_token = JWTService.create_refresh_token(user.id)
+
+        AuthManager._register_access_jti_in_redis(user.id, access_token)
         
         # Сохраняем хеш refresh токена в БД (для возможности отзыва)
         refresh_token_hash = TokenHasher.hash_token(refresh_token)
@@ -165,6 +191,8 @@ class AuthManager:
         # Генерируем новую пару токенов
         new_access_token = JWTService.create_access_token(UUID(user_id))
         new_refresh_token = JWTService.create_refresh_token(UUID(user_id))
+
+        AuthManager._register_access_jti_in_redis(UUID(user_id), new_access_token)
         
         # Отзываем старый токен
         token_record.revoke()

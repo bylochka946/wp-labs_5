@@ -20,12 +20,18 @@ class JWTService:
         """
         now = datetime.utcnow()
         expire = now + timedelta(minutes=settings.JWT_ACCESS_EXPIRATION)
+
+        # JTI (JWT ID) — уникальный идентификатор access токена.
+        # Требование ЛР5: полный токен в Redis не храним, храним только jti (или хеш).
+        import uuid
+        jti = str(uuid.uuid4())
         
         payload = {
             "sub": str(user_id),
             "type": "access",
             "exp": expire,
-            "iat": now
+            "iat": now,
+            "jti": jti
         }
         
         # Подписываем токен секретным ключом
@@ -85,6 +91,25 @@ class JWTService:
             return payload
         except jwt.ExpiredSignatureError:
             # Токен просрочен
+            return None
+
+    @staticmethod
+    def decode_access_token_no_exp(token: str) -> Optional[Dict[str, Any]]:
+        """
+        Декодирование access токена без проверки exp.
+        Нужен для best-effort logout (когда access мог уже истечь, но мы хотим вычистить jti).
+        """
+        try:
+            payload = jwt.decode(
+                token,
+                settings.JWT_ACCESS_SECRET,
+                algorithms=["HS256"],
+                options={"verify_exp": False},
+            )
+            if payload.get("type") != "access":
+                return None
+            return payload
+        except jwt.InvalidTokenError:
             return None
         except jwt.InvalidTokenError:
             # Неверная подпись или формат

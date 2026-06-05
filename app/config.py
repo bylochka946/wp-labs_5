@@ -44,4 +44,11 @@ class Settings:
     VK_TOKEN_URL: str = "https://oauth.vk.com/access_token"
     VK_USER_INFO_URL: str = "https://api.vk.com/method/users.get"
 
+    # Redis / Cache Configuration
+    REDIS_HOST: str = os.getenv("REDIS_HOST", "redis")
+    REDIS_PORT: int = int(os.getenv("REDIS_PORT", "6379"))
+    # Пароль хранится в env, в коде не хардкодим
+    REDIS_PASSWORD: str = os.getenv("REDIS_PASSWORD", "")
+    CACHE_TTL_DEFAULT: int = int(os.getenv("CACHE_TTL_DEFAULT", "300"))
+
 settings = Settings()

@@ -9,6 +9,8 @@ from app.models.user import User
 from app.utils.jwt import JWTService
 from app.utils.hashing import TokenHasher
 from app.config import settings
+from app.common.cache.cache_keys import CacheKeys
+from app.common.cache.redis_cache import cache
 
 
 class OAuthService:
@@ -250,6 +252,16 @@ class OAuthService:
         # Генерируем токены
         access_token = JWTService.create_access_token(user.id)
         refresh_token = JWTService.create_refresh_token(user.id)
+
+        # Регистрируем access jti в Redis
+        payload = JWTService.verify_access_token(access_token)
+        if payload and payload.get("jti"):
+            ttl = settings.JWT_ACCESS_EXPIRATION * 60
+            cache.set_string(
+                CacheKeys.user_access_jti(user.id, str(payload["jti"])),
+                "valid",
+                ttl_seconds=ttl,
+            )
         
         # Сохраняем хеш refresh токена в БД
         refresh_token_hash = TokenHasher.hash_token(refresh_token)
